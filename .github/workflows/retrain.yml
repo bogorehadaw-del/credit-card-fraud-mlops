@@ -1,0 +1,54 @@
+name: Automated Model Retraining
+
+on:
+  schedule:
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install kaggle
+
+      - name: Download dataset
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          mkdir -p data
+          kaggle datasets download -d mlg-ulb/creditcardfraud -p data --unzip
+
+      - name: Retrain model
+        run: python src/train.py
+
+      - name: Validate model performance
+        run: |
+          python -c "import json; m=json.load(open('reports/metrics.json')); assert m['f1_score'] >= 0.80; assert m['roc_auc'] >= 0.95"
+
+      - name: Run API tests
+        run: python -m pytest tests -v
+
+      - name: Save trained model and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrained-fraud-model
+          path: |
+            models/
+            reports/
